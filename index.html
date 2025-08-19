@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Life in Numbers</title>
+    <!--
+      Load Tailwind CSS via the Play CDN. This script injects Tailwind's JIT engine
+      directly into the page so any utility classes referenced in the markup
+      become available on‑the‑fly. For static deployments like Vercel this
+      removes the need for a build step or Node.js backend. See Tailwind's
+      documentation for details【232362450052401†L284-L312】.
+    -->
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="min-h-screen bg-white p-6 pt-16">
+    <!-- The app root. All content is dynamically injected via the script below. -->
+    <div id="app"></div>
+
+    <script>
+      (() => {
+        // Keep track of the current UI state. The app starts on step 1 where
+        // the user is prompted for their birth date. After a valid date is
+        // entered and submitted, step becomes 2 and the statistics and week
+        // grid are displayed.
+        let step = 1;
+        let birthdate = '';
+        let stats = null;
+        let showHoverData = false;
+        let hoverWeek = null;
+
+        /**
+         * Compute a variety of statistics about a person's life based on their
+         * birth date. These figures mirror those from the provided React
+         * component, including time lived in different units, biological
+         * approximations (heartbeats, breaths, hours slept), walking and
+         * running analogies, and astronomical comparisons.
+         *
+         * @param {string} dateStr A birth date in YYYY‑MM‑DD format
+         * @returns {Object} A collection of derived statistics
+         */
+        function calculateStats(dateStr) {
+          const birthDate = new Date(dateStr);
+          const today = new Date();
+
+          // Millisecond counts for time conversions.
+          const msInSecond = 1000;
+          const msInMinute = msInSecond * 60;
+          const msInHour = msInMinute * 60;
+          const msInDay = msInHour * 24;
+          const msInWeek = msInDay * 7;
+          // Include leap years by averaging days per year as 365.25【232362450052401†L284-L312】.
+          const msInYear = msInDay * 365.25;
+
+          const totalMs = today - birthDate;
+
+          // Basic time units.
+          const secondsLived = Math.floor(totalMs / msInSecond);
+          const minutesLived = Math.floor(totalMs / msInMinute);
+          const hoursLived = Math.floor(totalMs / msInHour);
+          const daysLived = Math.floor(totalMs / msInDay);
+          const weeksLived = Math.floor(totalMs / msInWeek);
+          const yearsLived = Math.floor(totalMs / msInYear);
+
+          // Assume a 120‑year lifespan and derive totals for various units.
+          const totalWeeks = 120 * 52; // 6,240 weeks
+          const totalDays = 120 * 365; // 43,800 days
+          const totalHours = totalDays * 24; // 1,051,200 hours
+          const totalMinutes = totalHours * 60; // 63,072,000 minutes
+          const totalSeconds = totalMinutes * 60; // 3,784,320,000 seconds
+
+          const percentageLived = Math.round((weeksLived / totalWeeks) * 100);
+
+          // Biological estimates. The average adult sleeps ~8 hours per day,
+          // their heart beats roughly 70 times per minute and they breathe
+          // approximately 16 times per minute.
+          const hoursSlept = Math.floor(daysLived * 8);
+          const heartbeats = Math.floor(minutesLived * 70);
+          const breaths = Math.floor(minutesLived * 16);
+
+          // Travel analogies. Assume a constant walking speed of 5 km/h.
+          const earthCircumference = 40075; // kilometres
+          const timesAroundEarth = Math.floor((hoursLived * 5) / earthCircumference);
+          const moonDistance = 384400; // kilometres
+          const tripsToMoon = Math.floor((hoursLived * 5) / moonDistance);
+
+          // Light travels ~299,792,458 m/s. Convert to km/h for the hours lived.
+          const lightSpeedDistance = hoursLived * 1079252848.8; // kilometres
+
+          // Running a marathon covers 42.195 km; convert walking distance to
+          // marathons at 5 km/h.
+          const marathonsRun = Math.floor((hoursLived * 5) / 42.195);
+
+          // Entertainment analogies. Assume 8 hours per book, 2 hours per movie
+          // and 3.5 minutes per song.
+          const booksRead = Math.floor(hoursLived / 8);
+          const moviesWatched = Math.floor(hoursLived / 2);
+          const songsListened = Math.floor(minutesLived / 3.5);
+
+          return {
+            secondsLived,
+            minutesLived,
+            hoursLived,
+            daysLived,
+            weeksLived,
+            yearsLived,
+            totalWeeks,
+            totalDays,
+            totalHours,
+            totalMinutes,
+            totalSeconds,
+            percentageLived,
+            hoursSlept,
+            heartbeats,
+            breaths,
+            timesAroundEarth,
+            tripsToMoon,
+            lightSpeedDistance,
+            marathonsRun,
+            booksRead,
+            moviesWatched,
+            songsListened
+          };
+        }
+
+        /**
+         * Format a number with commas to improve readability. Uses the built‑in
+         * Intl.NumberFormat API for locale‑aware formatting.
+         *
+         * @param {number} num A numeric value
+         * @returns {string} The formatted string
+         */
+        function getFormattedNumber(num) {
+          return new Intl.NumberFormat().format(num);
+        }
+
+        /**
+         * Build the week grid element. Each cell represents one week in a
+         * 120‑year lifespan. Weeks that have passed are dark, the current
+         * week pulses blue and future weeks are light grey. Hovering over
+         * a cell reveals its index and corresponding age.
+         *
+         * @returns {HTMLElement} The constructed grid wrapper
+         */
+        function renderWeekGrid() {
+          const wrapper = document.createElement('div');
+          wrapper.className = 'bg-white p-6 rounded-lg shadow-sm border border-gray-100 mb-8';
+
+          // Title
+          const title = document.createElement('h2');
+          title.className = 'text-lg font-medium mb-4 text-black text-center';
+          title.textContent = 'Your Life in Weeks';
+          wrapper.appendChild(title);
+
+          // Scrollable grid container
+          const overflow = document.createElement('div');
+          overflow.className = 'overflow-x-auto';
+          const grid = document.createElement('div');
+          grid.className = 'flex flex-col min-w-max';
+
+          const weeksPerRow = 52;
+          // Only render enough rows to cover the weeks lived plus the current week. 120 years worth
+          // of empty rows aren't shown to avoid an endless grid of grey boxes. This value rounds
+          // up so that the current week appears at the end of the final row.
+          const totalRows = Math.ceil((stats.weeksLived + 1) / weeksPerRow);
+
+          for (let row = 0; row < totalRows; row++) {
+            const rowDiv = document.createElement('div');
+            rowDiv.className = 'flex';
+            // Left label shows age increments in 5‑year steps
+            const labelDiv = document.createElement('div');
+            labelDiv.className = 'w-8 text-xs text-gray-500 flex items-center justify-end pr-2';
+            labelDiv.textContent = row * 5;
+            rowDiv.appendChild(labelDiv);
+
+            for (let col = 0; col < weeksPerRow; col++) {
+              const weekNumber = row * weeksPerRow + col;
+              // Stop rendering additional cells once we've passed the current week. This avoids
+              // drawing hundreds of unused grey boxes beyond the person's age.
+              if (weekNumber > stats.weeksLived) {
+                break;
+              }
+              const isPast = weekNumber < stats.weeksLived;
+              const isCurrent = weekNumber === stats.weeksLived;
+              // Each cell is a small square. Past weeks are dark, the current week is blue and
+              // future weeks are omitted entirely to reduce clutter. Hover effects are removed
+              // entirely.
+              let cellClass = 'w-2 h-2 m-0.5 rounded-sm ';
+              if (isPast) {
+                cellClass += 'bg-gray-800 ';
+              } else if (isCurrent) {
+                cellClass += 'bg-blue-500 animate-pulse ';
+              } else {
+                cellClass += 'bg-gray-200 ';
+              }
+              const cell = document.createElement('div');
+              cell.className = cellClass.trim();
+              // Provide a tooltip with the week number and age, but remove any interactive
+              // hover listeners since the hover popup is no longer used.
+              cell.title = `Week ${weekNumber + 1} - Age ${Math.floor(weekNumber / 52)}`;
+              rowDiv.appendChild(cell);
+            }
+            grid.appendChild(rowDiv);
+          }
+          overflow.appendChild(grid);
+          wrapper.appendChild(overflow);
+
+          // The hover info box has been removed since individual cell hover behaviour is
+          // disabled. The updateHoverData() call in render() now does nothing.
+
+          // Legend explaining the colours and showing aggregate counts
+          const legend = document.createElement('div');
+          legend.className = 'flex flex-wrap gap-4 mt-6 text-sm';
+          // Lived weeks
+          const lived = document.createElement('div');
+          lived.className = 'flex items-center';
+          const livedBox = document.createElement('div');
+          livedBox.className = 'w-4 h-4 bg-gray-800 mr-2 rounded-sm';
+          const livedText = document.createElement('span');
+          livedText.className = 'text-gray-700';
+          livedText.textContent = `Lived (${getFormattedNumber(stats.weeksLived)} weeks)`;
+          lived.appendChild(livedBox);
+          lived.appendChild(livedText);
+          legend.appendChild(lived);
+          // Current week
+          const current = document.createElement('div');
+          current.className = 'flex items-center';
+          const currentBox = document.createElement('div');
+          currentBox.className = 'w-4 h-4 bg-blue-500 mr-2 rounded-sm';
+          const currentText = document.createElement('span');
+          currentText.className = 'text-gray-700';
+          currentText.textContent = 'Current week';
+          current.appendChild(currentBox);
+          current.appendChild(currentText);
+          legend.appendChild(current);
+          // Future weeks
+          const future = document.createElement('div');
+          future.className = 'flex items-center';
+          const futureBox = document.createElement('div');
+          futureBox.className = 'w-4 h-4 bg-gray-200 mr-2 rounded-sm';
+          const futureText = document.createElement('span');
+          futureText.className = 'text-gray-700';
+          futureText.textContent = `Future (${getFormattedNumber(stats.totalWeeks - stats.weeksLived)} weeks)`;
+          future.appendChild(futureBox);
+          future.appendChild(futureText);
+          legend.appendChild(future);
+          wrapper.appendChild(legend);
+
+          return wrapper;
+        }
+
+        /**
+         * Update the content and visibility of the hover info element. When
+         * showHoverData is true the box becomes visible and displays
+         * information about the hovered week. Otherwise it remains hidden.
+         */
+        function updateHoverData() {
+          const hoverDiv = document.getElementById('hoverData');
+          if (!hoverDiv) return;
+          if (!showHoverData || hoverWeek === null) {
+            hoverDiv.style.display = 'none';
+            hoverDiv.innerHTML = '';
+          } else {
+            hoverDiv.style.display = '';
+            hoverDiv.className = 'mt-4 p-3 bg-blue-50 rounded-xl text-sm text-blue-800';
+            hoverDiv.innerHTML = `<strong>Week ${hoverWeek + 1}</strong> (Age ${Math.floor(hoverWeek / 52)}):` +
+              (hoverWeek < stats.weeksLived
+                ? ' Lived ✓'
+                : hoverWeek === stats.weeksLived
+                ? ' Current week →'
+                : ' Future');
+          }
+        }
+
+        /**
+         * Build the detailed time statistics element. Sections mirror the
+         * original React component and provide interesting comparisons about
+         * your life so far.
+         *
+         * @returns {HTMLElement} The constructed statistics container
+         */
+        function renderTimeStats() {
+          const wrapper = document.createElement('div');
+          wrapper.className = 'space-y-8';
+
+          // Helper to build a section with a heading and body content
+          function createSection(titleText, paragraphs) {
+            const section = document.createElement('div');
+            section.className = 'border-b border-gray-200 pb-6';
+            const h = document.createElement('h2');
+            h.className = 'text-lg font-medium mb-4 text-black';
+            h.textContent = titleText;
+            section.appendChild(h);
+            const body = document.createElement('div');
+            body.className = 'space-y-3 text-gray-700';
+            paragraphs.forEach((html) => {
+              const p = document.createElement('p');
+              p.innerHTML = html;
+              body.appendChild(p);
+            });
+            section.appendChild(body);
+            return section;
+          }
+
+          // Time Lived section
+          const timeParagraphs = [
+            `You have lived for <strong class="text-black">${getFormattedNumber(stats.secondsLived)}</strong> seconds on this planet.`,
+            `That translates to <strong class="text-black">${getFormattedNumber(stats.minutesLived)}</strong> minutes of conscious experience.`,
+            `Which equals <strong class="text-black">${getFormattedNumber(stats.hoursLived)}</strong> hours of being awake and alive.`,
+            `In other words, you have experienced <strong class="text-black">${getFormattedNumber(stats.daysLived)}</strong> sunrises and sunsets.`,
+            `Your life so far spans <strong class="text-black">${getFormattedNumber(stats.weeksLived)}</strong> weeks of existence.`,
+            `You have been alive for <strong class="text-black">${stats.yearsLived}</strong> complete years, which is <strong class="text-black">${stats.percentageLived}%</strong> of a 120‑year lifespan.`
+          ];
+          wrapper.appendChild(createSection('Time Lived', timeParagraphs));
+
+          // Biological Reality section
+          const bioParagraphs = [
+            `Your heart has beaten approximately <strong class="text-black">${getFormattedNumber(stats.heartbeats)}</strong> times since birth.`,
+            `You have taken roughly <strong class="text-black">${getFormattedNumber(stats.breaths)}</strong> breaths in your lifetime.`,
+            `You have spent about <strong class="text-black">${getFormattedNumber(stats.hoursSlept)}</strong> hours sleeping, which is one‑third of your entire existence.`
+          ];
+          wrapper.appendChild(createSection('Biological Reality', bioParagraphs));
+
+          // Distance & Travel section
+          const distanceParagraphs = [
+            `If you had walked at 5 km/h for every hour you've lived, you would have travelled <strong class="text-black">${getFormattedNumber(stats.hoursLived * 5)}</strong> kilometres.`,
+            `That's equivalent to walking around the Earth <strong class="text-black">${stats.timesAroundEarth}</strong> times (Earth's circumference: 40,075 km).`,
+            `Or making <strong class="text-black">${stats.tripsToMoon}</strong> trips to the Moon (384,400 km away).`,
+            `You could have run <strong class="text-black">${getFormattedNumber(stats.marathonsRun)}</strong> marathons at a walking pace.`
+          ];
+          wrapper.appendChild(createSection('Distance & Travel', distanceParagraphs));
+
+          // Light & Space section
+          const lightParagraphs = [
+            `Light travels at 299,792,458 metres per second. In the time you've been alive, light has travelled <strong class="text-black">${getFormattedNumber(Math.round(stats.lightSpeedDistance))}</strong> kilometres.`,
+            `That distance could take you from Earth to the Sun and back <strong class="text-black">${getFormattedNumber(Math.floor(stats.lightSpeedDistance / (149597870.7 * 2)))}</strong> times.`,
+            `Or from Earth to Neptune <strong class="text-black">${Math.floor(stats.lightSpeedDistance / 4500000000)}</strong> times (Neptune is 4.5 billion kilometres away).`
+          ];
+          wrapper.appendChild(createSection('Light & Space', lightParagraphs));
+
+          // The Media & Entertainment section has been removed per user request.
+
+          // Human Scale Comparisons section
+          const humanParagraphs = [
+            `You have lived through approximately <strong class="text-black">${Math.floor(stats.daysLived / 365.25 * 4)}</strong> seasons of change.`,
+            `If every second of your life was a dollar, you would have <strong class="text-black">$${getFormattedNumber(stats.secondsLived)}</strong>.`,
+            `You have experienced <strong class="text-black">${Math.floor(stats.daysLived / 29.5)}</strong> lunar cycles.`,
+            `The number of minutes you've lived (<strong class="text-black">${getFormattedNumber(stats.minutesLived)}</strong>) is larger than the population of most countries.`
+          ];
+          wrapper.appendChild(createSection('Human Scale Comparisons', humanParagraphs));
+
+          return wrapper;
+        }
+
+        /**
+         * Attach event listeners to the birth date form. The submit button
+         * becomes enabled once a date has been entered. On submission the
+         * statistics are computed and the second view is rendered.
+         */
+        function attachFormHandlers(inputElem, buttonElem) {
+          inputElem.addEventListener('input', (e) => {
+            birthdate = e.target.value;
+            buttonElem.disabled = !birthdate;
+          });
+          buttonElem.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (!birthdate) return;
+            stats = calculateStats(birthdate);
+            step = 2;
+            showHoverData = false;
+            hoverWeek = null;
+            render();
+          });
+        }
+
+        /**
+         * Attach an event listener to the reset button. When invoked the
+         * application returns to the initial state.
+         */
+        function attachResetHandler(buttonElem) {
+          buttonElem.addEventListener('click', () => {
+            birthdate = '';
+            stats = null;
+            step = 1;
+            showHoverData = false;
+            hoverWeek = null;
+            render();
+          });
+        }
+
+        /**
+         * Render the entire application. The DOM is rebuilt from scratch on
+         * each call to ensure state changes are accurately reflected. This
+         * simple rendering strategy avoids the complexity of a virtual DOM
+         * without requiring any dependencies like React.
+         */
+        function render() {
+          const app = document.getElementById('app');
+          // Clear existing content
+          app.innerHTML = '';
+          const container = document.createElement('div');
+          container.className = 'max-w-3xl mx-auto';
+          // Header
+          const header = document.createElement('h1');
+          header.className = 'text-2xl font-bold text-black mb-2 text-center';
+          header.textContent = 'Life in Numbers';
+          const sub = document.createElement('p');
+          sub.className = 'text-gray-600 mb-8 text-center';
+          sub.textContent = 'A visual reflection on your time alive';
+          container.appendChild(header);
+          container.appendChild(sub);
+
+          if (step === 1) {
+            // Input form
+            const formWrapper = document.createElement('div');
+            formWrapper.className = 'bg-white border border-gray-300 p-8 rounded-xl max-w-md mx-auto';
+            const formTitle = document.createElement('h2');
+            formTitle.className = 'text-lg font-medium mb-6 text-black text-center';
+            formTitle.textContent = 'Enter your birth date';
+            formWrapper.appendChild(formTitle);
+            // Input container
+            const inputContainer = document.createElement('div');
+            const input = document.createElement('input');
+            input.type = 'date';
+            input.className = 'w-full p-3 border border-gray-400 rounded-xl mb-6 text-black focus:outline-none focus:border-black';
+            input.value = birthdate;
+            // Button
+            const button = document.createElement('button');
+            button.className = 'w-full bg-black text-white py-3 rounded-xl hover:bg-gray-800 transition-colors font-medium';
+            button.textContent = 'Visualize My Life';
+            button.disabled = !birthdate;
+            inputContainer.appendChild(input);
+            inputContainer.appendChild(button);
+            formWrapper.appendChild(inputContainer);
+            container.appendChild(formWrapper);
+            // Attach handlers
+            attachFormHandlers(input, button);
+          } else {
+            // Week grid
+            const grid = renderWeekGrid();
+            container.appendChild(grid);
+            // Time statistics
+            const statsElem = renderTimeStats();
+            container.appendChild(statsElem);
+            // Reset button
+            const resetBtn = document.createElement('button');
+            resetBtn.className = 'mt-12 w-full max-w-md mx-auto block bg-gray-100 text-black py-3 rounded-xl hover:bg-gray-200 transition-colors font-medium border border-gray-300';
+            resetBtn.textContent = 'Start Over';
+            container.appendChild(resetBtn);
+            attachResetHandler(resetBtn);
+          }
+          app.appendChild(container);
+          // Ensure the hover info reflects the current state after rendering
+          updateHoverData();
+        }
+
+        // Kick off the initial render when the page loads
+        render();
+      })();
+    </script>
+  </body>
+</html>
